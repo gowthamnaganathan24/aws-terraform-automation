@@ -1,0 +1,143 @@
+name: Terraform AWS Infrastructure Apply
+
+on:
+  workflow_dispatch:
+    inputs:
+      plan_run_id:
+        description: "Successful Terraform Plan workflow run ID"
+        required: true
+        type: string
+      approve:
+        description: "I have reviewed and approved the Terraform plan"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency:
+  group: terraform-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  terraform-apply:
+    name: Terraform Apply
+    if: inputs.approve == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+
+    env:
+      AWS_REGION: ap-southeast-2
+      TF_IN_AUTOMATION: "true"
+
+    steps:
+      - name: Verify Approved Plan Run
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+        run: |
+          [[ "$PLAN_RUN_ID" =~ ^[0-9]+$ ]]
+
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PLAN_RUN_ID" > run.json
+
+          jq -e '
+            .conclusion == "success" and
+            .head_branch == "main" and
+            .path == ".github/workflows/terraform.yml"
+          ' run.json
+
+          PLAN_SHA=$(jq -r '.head_sha' run.json)
+
+          MAIN_SHA=$(gh api \
+            "repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
+            --jq '.object.sha')
+
+          test "$PLAN_SHA" = "$MAIN_SHA"
+          test "$PLAN_SHA" = "$GITHUB_SHA"
+
+          echo "sha=$PLAN_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Approved Commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.verify.outputs.sha }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::916592808279:role/guvi-project3-github-actions-role
+          aws-region: ap-southeast-2
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.2"
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Download Approved Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan
+          run-id: ${{ inputs.plan_run_id }}
+          github-token: ${{ github.token }}
+          path: .
+
+      - name: Verify Safe Deployment
+        shell: bash
+        run: |
+          terraform show -json tfplan | jq -e '
+            [.resource_changes[]? |
+              select(.change.actions != ["no-op"])] |
+            length == 0 or
+            (
+              length == 1 and
+              all(.[];
+                .type == "aws_vpc" and
+                .change.actions == ["update"] and
+                .change.before.id == "vpc-0909e693085240836" and
+                .change.after.tags.ManagedBy == "Terraform-GitHub-Actions" and
+                (.change.before | del(.tags, .tags_all)) ==
+                (.change.after | del(.tags, .tags_all)) and
+                (.change.before.tags | del(.ManagedBy)) ==
+                (.change.after.tags | del(.ManagedBy))
+              )
+            )
+          '
+
+      - name: Terraform Apply
+        run: terraform apply -input=false -no-color tfplan
+
+      - name: Terraform Outputs
+        run: terraform output -no-color
+
+      - name: Infrastructure Validation
+        run: |
+          aws ec2 describe-vpcs \
+            --vpc-ids vpc-0909e693085240836
+
+          aws ec2 describe-instances \
+            --instance-ids i-07fc9b2c41e503b50 \
+            --query 'Reservations[].Instances[].{ID:InstanceId,State:State.Name}'
+
+          aws ec2 describe-addresses \
+            --allocation-ids eipalloc-0aeacbe5004f2e311
+
+          aws s3api head-bucket \
+            --bucket guvi-project3-app-916592808279
+
+          aws iam get-role \
+            --role-name guvi-project3-ec2-role
+
+          aws ec2 describe-security-groups \
+            --group-ids sg-0fbdb5485c99f82d8
+
+          echo "AWS resource validation completed."
