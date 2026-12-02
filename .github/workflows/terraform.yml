@@ -1,4 +1,4 @@
-name: Terraform AWS Infrastructure
+name: Terraform AWS Infrastructure Plan
 
 on:
   push:
@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  terraform:
-    name: Terraform Plan and Apply
+  terraform-plan:
+    name: Terraform Plan
     runs-on: ubuntu-latest
 
     env:
@@ -53,28 +53,10 @@ jobs:
       - name: Terraform Plan
         run: terraform plan -input=false -no-color -out=tfplan
 
-      - name: Verify Safe Deployment
-        shell: bash
-        run: |
-          terraform show -json tfplan | jq -e '
-            [.resource_changes[]? |
-              select(.change.actions != ["no-op"])] |
-            length == 0 or
-            (
-              length == 1 and
-              all(.[];
-                .type == "aws_vpc" and
-                .change.actions == ["update"] and
-                .change.before.id == "vpc-0909e693085240836" and
-                .change.after.tags.ManagedBy == "Terraform-GitHub-Actions" and
-                (.change.before | del(.tags, .tags_all)) ==
-                (.change.after | del(.tags, .tags_all)) and
-                (.change.before.tags | del(.ManagedBy)) ==
-                (.change.after.tags | del(.ManagedBy))
-              )
-            )
-          '
-
-      - name: Terraform Apply
-        if: github.ref == 'refs/heads/main'
-        run: terraform apply -input=false -no-color tfplan
+      - name: Upload Terraform Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan
+          path: tfplan
+          retention-days: 1
+          if-no-files-found: error
