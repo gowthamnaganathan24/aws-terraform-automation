@@ -54,16 +54,24 @@ jobs:
         run: terraform plan -input=false -no-color -out=tfplan
 
       - name: Verify Safe Deployment
+        shell: bash
         run: |
           terraform show -json tfplan | jq -e '
             [.resource_changes[]? |
               select(.change.actions != ["no-op"])] |
-            length == 1 and
-            all(.[];
-              .type == "aws_vpc" and
-              .change.actions == ["update"] and
-              .change.before.id == "vpc-0909e693085240836" and
-              .change.after.tags.ManagedBy == "Terraform-GitHub-Actions"
+            length == 0 or
+            (
+              length == 1 and
+              all(.[];
+                .type == "aws_vpc" and
+                .change.actions == ["update"] and
+                .change.before.id == "vpc-0909e693085240836" and
+                .change.after.tags.ManagedBy == "Terraform-GitHub-Actions" and
+                (.change.before | del(.tags, .tags_all)) ==
+                (.change.after | del(.tags, .tags_all)) and
+                (.change.before.tags | del(.ManagedBy)) ==
+                (.change.after.tags | del(.ManagedBy))
+              )
             )
           '
 
