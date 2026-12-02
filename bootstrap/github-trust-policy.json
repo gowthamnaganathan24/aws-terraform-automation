@@ -10,7 +10,7 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:gowthamnaganathan24/aws-terraform-automation:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:sub": "repo:gowthamnaganathan24@308103852/aws-terraform-automation@1480713828:ref:refs/heads/main"
         }
       }
     }
