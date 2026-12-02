@@ -5,8 +5,9 @@ resource "aws_vpc" "main" {
   enable_dns_hostnames = true
 
   tags = {
-    Name    = "guvi-project3-vpc"
-    Project = "GUVI-Project3"
+    Name      = "guvi-project3-vpc"
+    Project   = "GUVI-Project3"
+    ManagedBy = "Terraform-GitHub-Actions"
   }
 }
 
