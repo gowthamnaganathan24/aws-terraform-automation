@@ -38,7 +38,7 @@ resource "aws_instance" "web" {
   iam_instance_profile   = var.iam_instance_profile
 
 
-  user_data = <<-EOF
+  user_data = replace(replace(<<-EOF
   #!/bin/bash
   set -e
 
@@ -61,6 +61,7 @@ resource "aws_instance" "web" {
 
   systemctl enable --now httpd
 EOF
+  , "\r\n", "\n"), "\n", "\r\n")
 
   metadata_options {
     http_tokens = "required"
